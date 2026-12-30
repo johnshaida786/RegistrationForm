@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Course registration</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; font: 16px/1.5 system-ui, sans-serif; background: #eef1f7; color: #172033; }
+  main { max-width: 960px; margin: auto; display: grid; grid-template-columns: 320px 1fr; gap: 32px; }
+  h1 { grid-column: 1 / -1; margin: 0; color: #25358c; }
+  form { background: #fff; padding: 20px; border-top: 6px solid #25358c; align-self: start; }
+  label { display: block; margin-bottom: 12px; }
+  input, select, textarea { display: block; width: 100%; padding: 8px; font: inherit; border: 1px solid #99a2bb; }
+  button { font: inherit; padding: 8px 14px; border: 1px solid #25358c; background: #25358c; color: #fff; cursor: pointer; }
+  button.plain { background: #fff; color: #25358c; margin-right: 6px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid #d8ddea; }
+  @media (max-width: 720px) { main { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Course registration</h1>
+  <form id="form">
+    <label>Name <input name="name" required maxlength="80"></label>
+    <label>Email <input name="email" type="email" required></label>
+    <label>Phone <input name="phone" required pattern="\d{10}" title="10 digits"></label>
+    <label>Course
+      <select name="course" required>
+        <option value="">Choose a course</option>
+        <option>Web Development</option>
+        <option>Data Science</option>
+        <option>Mobile Apps</option>
+      </select>
+    </label>
+    <label>Message <textarea name="message" maxlength="500"></textarea></label>
+    <button id="save">Register</button>
+    <button type="reset" class="plain">Clear</button>
+    <p id="status" role="status"></p>
+  </form>
+  <section>
+    <p id="count">Loading registrations…</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Name</th><th>Contact</th><th>Course</th><th>Actions</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const form = $('form');
+let editId = null;
+
+async function api(url = '', method = 'GET', body) {
+  const res = await fetch('/api/registrations' + url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+function button(text, onClick) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.className = 'plain';
+  b.onclick = onClick;
+  return b;
+}
+
+async function load() {
+  const list = await api();
+  $('count').textContent = list.length ? `${list.length} registered` : 'No registrations yet. Fill in the form to add one.';
+  $('rows').replaceChildren(...list.map(item => {
+    const tr = document.createElement('tr');
+    // textContent keeps user input from running as HTML
+    for (const text of [item.name, `${item.email}, ${item.phone}`, item.course])
+      tr.insertCell().textContent = text;
+    tr.insertCell().append(
+      button('Edit', () => {
+        form.reset();
+        editId = item._id;
+        for (const key of ['name', 'email', 'phone', 'course', 'message'])
+          form.elements[key].value = item[key] || '';
+        $('save').textContent = 'Save changes';
+      }),
+      button('Delete', async () => {
+        if (!confirm(`Delete ${item.name}?`)) return;
+        try {
+          await api('/' + item._id, 'DELETE');
+          if (editId === item._id) form.reset();
+          await load();
+        } catch (e) { $('status').textContent = e.message; }
+      })
+    );
+    return tr;
+  }));
+}
+
+form.onreset = () => {
+  editId = null;
+  $('save').textContent = 'Register';
+  $('status').textContent = '';
+};
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(form));
+  $('save').disabled = true;
+  try {
+    await api(editId ? '/' + editId : '', editId ? 'PUT' : 'POST', data);
+    const msg = editId ? 'Changes saved' : 'Registered';
+    form.reset();
+    $('status').textContent = msg;
+    await load();
+  } catch (err) {
+    $('status').textContent = err.message;
+  } finally {
+    $('save').disabled = false;
+  }
+};
+
+load().catch(e => $('count').textContent = 'Could not load: ' + e.message);
+</script>
+</body>
+</html>
